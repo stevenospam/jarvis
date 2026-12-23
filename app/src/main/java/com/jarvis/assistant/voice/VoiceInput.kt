@@ -8,6 +8,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -292,6 +293,28 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
     /** Last time Jarvis was speaking; echo cancellation stays on a little after, so the end of a sentence is not heard as the user. */
     @Volatile private var lastSpeakingAt = 0L
 
+    /**
+     * The "voice call" source is private by default: while Jarvis holds it, Android lets no other assistant capture
+     * audio, so "Hey Google" and the car's talk button go deaf for as long as Jarvis speaks. The echo cancellation is
+     * worth keeping, so the capture is explicitly marked not privacy-sensitive instead of dropping the source.
+     */
+    private fun openRecord(source: Int, buffer: Int): AudioRecord {
+        val format = AudioFormat.Builder()
+            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+            .setSampleRate(SAMPLE_RATE)
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .build()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return AudioRecord(source, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, buffer)
+        }
+        return AudioRecord.Builder()
+            .setAudioSource(source)
+            .setAudioFormat(format)
+            .setBufferSizeInBytes(buffer)
+            .setPrivacySensitive(false)
+            .build()
+    }
+
     private fun wantsEchoCancellation(): Boolean {
         if (!echoCancellation) return false
         val now = SystemClock.elapsedRealtime()
@@ -355,10 +378,7 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
             val withEcho = wantsEchoCancellation()
             openedWithEcho = withEcho
             val source = if (withEcho) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
-            record = AudioRecord(
-                source, SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, SAMPLE_RATE / 5 * 2),
-            )
+            record = openRecord(source, maxOf(minBuf, SAMPLE_RATE / 5 * 2))
             if (withEcho) echoCanceller = runCatching {
                 if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true } else null
             }.getOrNull()

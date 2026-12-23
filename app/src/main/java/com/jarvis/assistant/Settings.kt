@@ -42,6 +42,8 @@ data class ModelProfile(
     val apiKey: String,
     val model: String,
     val effort: String = "medium",
+    /** A server-side agent (e.g. Hermes Agent's API server): it runs its own tools off-phone and answers in prose. */
+    val chatOnly: Boolean = false,
     internal val runtimeClient: OkHttpClient? = null,
 ) {
     val preset get() = PROVIDERS.firstOrNull { it.id == providerId } ?: PROVIDERS.last()
@@ -53,13 +55,13 @@ data class ModelProfile(
             !fixed && providerId != "custom" -> ""
             else -> apiKey
         }
-        return ProviderConfig(preset, url, key, model, if (preset.kind == ApiKind.ANTHROPIC) effort else "", runtimeClient)
+        return ProviderConfig(preset, url, key, model, if (preset.kind == ApiKind.ANTHROPIC) effort else "", chatOnly, runtimeClient)
     }
 
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("provider", providerId).put("base", baseUrl)
         .put("key", apiKey).put("keyProvider", providerId).put("keyOrigin", Endpoints.credentialOrigin(baseUrl))
-        .put("model", model).put("effort", effort)
+        .put("model", model).put("effort", effort).put("chatOnly", chatOnly)
 
     companion object {
         fun fromJson(o: JSONObject) = ModelProfile(
@@ -71,6 +73,7 @@ data class ModelProfile(
                 !o.has("keyProvider") || (o.optString("keyProvider") == o.optString("provider") &&
                     o.optString("keyOrigin") == Endpoints.credentialOrigin(o.optString("base")))
             }.orEmpty(), o.optString("model"), o.optString("effort", "medium"),
+            chatOnly = o.optBoolean("chatOnly", false),
         )
     }
 }
@@ -83,7 +86,11 @@ data class ProviderConfig(
     val model: String,
     /** Claude only: "low" | "medium" | "high" | "xhigh" | "max" | "" (omit). */
     val effort: String,
+    /** The model is a server-side agent: plain chat in, prose out; no Jarvis tools, no screen. */
+    val chatOnly: Boolean = false,
     internal val runtimeClient: OkHttpClient? = null,
+    /** An extra request header (name, value) the server uses to keep this conversation, e.g. X-Hermes-Session-Key. */
+    val sessionHeader: Pair<String, String>? = null,
 )
 
 class Settings(context: Context) {

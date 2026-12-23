@@ -151,6 +151,7 @@
     <string name="test_heading">Test</string>
     <string name="test_connection">Test connection</string>
     <string name="make_primary_model">Make this my primary model</string>
+    <string name="chat_only_model">Server-side agent (chat only, no phone control)</string>
     <string name="edit_model">Edit model</string>
     <string name="paste_api_key">Paste your API key</string>
     <string name="enter_model_id">Enter the model ID</string>

@@ -155,6 +155,19 @@ The walkthrough guides you through each step and ticks it off when it's done. Yo
 
 Small local models struggle with long, multi-step phone tasks. If results are unreliable, try a bigger model, or turn on screenshots with a vision model.
 
+### Server-side agents (chat-only models) — *Hey Hermes fork*
+
+Some OpenAI-compatible endpoints are not bare models but agents that run their own tools on their own host: [Hermes Agent](https://hermes-agent.nousresearch.com/docs)' API server, a self-hosted agent gateway, a Home Assistant conversation agent. Jarvis's phone-control loop fits them badly: it sends its own tool specs and a screen dump, and treats the agent's prose as a failure. Tick **Server-side agent (chat only, no phone control)** on such a model and Jarvis instead:
+
+- routes every request to it as plain chat (streaming, spoken sentence by sentence), with no Jarvis tools and no screen dump;
+- sends a speech-style system prompt instead of "you cannot operate the phone", which the agent layers on its own instructions;
+- tags each spoken conversation with an `X-Hermes-Session-Key` header (one key per 10-minute conversation) so the agent keeps the context itself; Jarvis then does not re-send its own recent exchanges;
+- skips the test-tool ping in *Test connection*, so the agent only has to answer in prose.
+
+Instant commands ("volume up", "set a timer") still run on the phone first. The microphone capture is also marked **not privacy-sensitive** (`AudioRecord.Builder.setPrivacySensitive(false)`, Android 11+), so while Jarvis is speaking with echo cancellation on, the system assistant ("Hey Google", a car's talk button) can still capture audio.
+
+Setup for Hermes Agent: provider **Custom**, base URL `https://<gateway>/v1`, model = the gateway's `API_SERVER_MODEL_NAME` (default `Hermes Agent`), AI mode **Online**, wake phrase "Hey Hermes".
+
 ## Instant commands, memory and AI modes
 
 Simple commands run without the AI model, so they are fast and work offline: "open YouTube", "go back", "scroll down", "volume up", "turn on the flashlight", "pause the music", "set a timer for 5 minutes", "what time is it", "search for pizza near me". Hinglish ("YouTube kholo", "awaaz kam karo") and Devanagari Hindi work too. Anything else goes to the AI as before.

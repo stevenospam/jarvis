@@ -525,7 +525,10 @@ class JarvisService : Service() {
                 return AgentResult(false, "Cancelled.")
             }
 
-            val config = profile.toConfig()
+            val chatOnly = profile.chatOnly
+            val config = profile.toConfig().let {
+                if (chatOnly) it.copy(sessionHeader = SERVER_SESSION_HEADER to serverSessionKey()) else it
+            }
             if (config.preset.needsKey && config.apiKey.isBlank()) {
                 note("${profile.name} has no API key")
                 continue
@@ -550,10 +553,16 @@ class JarvisService : Service() {
                 val memory = aiRouter.memoryContext(task, profile)
                 val message = if (memory.isEmpty()) task else "$memory\n\n$task"
 
-                val session = Llm.newSession(config, chatPrompt(settings.speechLanguage), emptyList())
+                val session = Llm.newSession(
+                    config,
+                    if (chatOnly) serverAgentPrompt(settings.speechLanguage) else chatPrompt(settings.speechLanguage),
+                    emptyList(),
+                )
                 session.onStatus { text -> main.post { if (!isStale(id) && !destroyed) update(text) } }
 
-                session.seedHistory(earlier)
+                // A server-side agent keeps the conversation itself under the session key; Jarvis only seeds its own
+                // recent exchanges when the model has no such memory.
+                if (!chatOnly) session.seedHistory(earlier)
                 activeSession = session
                 if (isStale(id)) session.cancel()
                 // Speak the answer sentence by sentence while it is still being written.
@@ -797,10 +806,14 @@ class JarvisService : Service() {
 
         trace.mark("heard")
         pausedRoutine = null
+        // A server-side agent (Hermes, etc.) runs its own tools on its own host: everything goes to it as plain chat,
+        // never through Jarvis's phone-control loop, which would only report "I can't control the phone".
+        val chatOnly = settings.modelsInOrder().firstOrNull()?.chatOnly == true
         val type = when {
             routineRequest || memoryIntent != null -> TaskType.PHONE
             fast != null && locked && needsUnlock(fast) -> TaskType.PHONE
             fast != null -> typeOf(fast)
+            chatOnly -> TaskType.CHAT
             // Phone control by default, as in the first versions; plain questions and small talk go to the chat model.
             searchInApp || !TaskRouting.isConversation(task) -> TaskType.PHONE
             else -> TaskType.CHAT
@@ -1063,6 +1076,15 @@ class JarvisService : Service() {
         return conversation.toList()
     }
 
+    /** One server-side session per spoken conversation; a fresh conversation (or a stop) starts a new one. */
+    private var serverSessionKey: String? = null
+    private fun serverSessionKey(): String {
+        if (conversation.isEmpty() || serverSessionKey == null) {
+            serverSessionKey = "jarvis-" + java.util.UUID.randomUUID().toString()
+        }
+        return serverSessionKey!!
+    }
+
     /** Goes back to waiting for "Hey Jarvis" (loading any models downloaded since). */
     private fun resumeListening() {
         if (destroyed || !settings.switchedOn || state != State.IDLE) return
@@ -1266,6 +1288,17 @@ class JarvisService : Service() {
             "Reply naturally and concisely. ${ReplyLanguage.instruction(speechLanguage)} " +
             "You are in conversation mode and cannot operate the phone in this mode. " +
             "Never claim you performed a phone action."
+
+        /**
+         * System prompt for a server-side agent that brings its own persona and tools: only the speaking style is ours.
+         * The agent layers this on its own instructions, so nothing here may deny it abilities it has.
+         */
+        fun serverAgentPrompt(speechLanguage: String) = "Your reply is read aloud to the user, who spoke to you on a phone. " +
+            "Write plain conversational text: short sentences, no markdown, no lists or tables, no emojis. " +
+            ReplyLanguage.instruction(speechLanguage)
+
+        /** Header a Hermes Agent API server uses to keep all turns of one conversation in one session. */
+        const val SERVER_SESSION_HEADER = "X-Hermes-Session-Key"
 
         enum class Phase { OFF, IDLE, LISTENING, WORKING }
 

@@ -53,6 +53,7 @@ class ModelEditActivity : AppCompatActivity() {
             ui.baseUrl.setText(start.toConfig().baseUrl)
             ui.effortChips.select(start.effort)
             ui.primarySwitch.isChecked = settings.primaryId == start.id
+            ui.chatOnlySwitch.isChecked = start.chatOnly
         } else {
             applyPresetDefaults(preset, previous = null)
             ui.effortChips.select("medium")
@@ -118,6 +119,7 @@ class ModelEditActivity : AppCompatActivity() {
             apiKey = key,
             model = model,
             effort = ui.effortChips.selectedTag ?: "medium",
+            chatOnly = ui.chatOnlySwitch.isChecked,
         )
     }
 

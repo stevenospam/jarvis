@@ -222,6 +222,7 @@ class OpenAiCompatibleSession(
             val request = Request.Builder()
                 .url(config.baseUrl.trimEnd('/') + "/chat/completions")
                 .apply { if (config.apiKey.isNotBlank()) header("Authorization", "Bearer ${config.apiKey}") }
+                .apply { config.sessionHeader?.let { (name, value) -> header(name, value) } }
                 .post(bodyText.toRequestBody("application/json".toMediaType()))
                 .build()
             if (cancelled.get()) throw IOException("Cancelled")

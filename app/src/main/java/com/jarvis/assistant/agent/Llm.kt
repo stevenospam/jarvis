@@ -58,7 +58,9 @@ object Llm {
     /** Sends a tiny request to check the address, key and model. Returns the reply text; throws on failure. */
     fun test(config: ProviderConfig): String {
         val ping = ToolSpec("ping", "Reply received.", obj("ok" to bool("Always true."), required = listOf("ok")))
-        val turn = newSession(config, "You are being tested. Reply with the single word OK.", listOf(ping)).send("Say OK.", emptyList())
+        // A chat-only agent ignores client tools; it must answer the plain-text ping instead of calling one.
+        val tools = if (config.chatOnly) emptyList() else listOf(ping)
+        val turn = newSession(config, "You are being tested. Reply with the single word OK.", tools).send("Say OK.", emptyList())
         return turn.text.ifBlank { if (turn.toolCalls.isNotEmpty()) "OK (tool call)" else turn.stopNote ?: "OK" }
     }
 
