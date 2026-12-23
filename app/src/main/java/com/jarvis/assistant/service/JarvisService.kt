@@ -1236,7 +1236,7 @@ class JarvisService : Service() {
             PendingIntent.getService(this, code, Intent(this, JarvisService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_jarvis)
-            .setContentTitle("Jarvis")
+            .setContentTitle("HeyHermes")
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

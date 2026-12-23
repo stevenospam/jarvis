@@ -114,7 +114,11 @@ class HomeFragment : Fragment() {
         val primary = settings.primary()
         ui.modelPill.text = primary?.name ?: getString(R.string.add_a_model)
 
-        val missing = Setup.remaining(ctx).filter { it.required }.map { getString(it.title).lowercase() } +
+        // Phone control is pointless when the primary model is a server-side agent: nothing routes through the
+        // phone-control loop, so its absence is not a setup problem.
+        val phoneControlNeeded = primary?.chatOnly != true
+        val missing = Setup.remaining(ctx).filter { it.required && (it != Setup.Item.PHONE_CONTROL || phoneControlNeeded) }
+            .map { getString(it.title).lowercase() } +
             (if (primary == null) listOf(getString(R.string.setup_needs_model)) else emptyList())
         ui.setupBanner.visibility = if (missing.isEmpty()) View.GONE else View.VISIBLE
         ui.setupBannerText.text = getString(R.string.setup_banner, missing.joinToString(", "))
