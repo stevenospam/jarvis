@@ -132,7 +132,9 @@ object AudioOut {
         val t = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    // USAGE_MEDIA, not USAGE_ASSISTANT: while Android Auto projects, assistant-category audio
+                    // from a non-assistant app is swallowed; media reliably reaches the car speakers.
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
