@@ -22,6 +22,7 @@ import kotlin.math.sqrt
  */
 object AudioOut {
     const val SAMPLE_RATE = 24000
+    const val FOCUS_SETTLE_MS = 400L
 
     private val generation = AtomicInteger()
     @Volatile private var track: AudioTrack? = null
@@ -108,7 +109,13 @@ object AudioOut {
         fun write(samples: FloatArray): Boolean {
             if (!isCurrent(ticket)) return false
             if (samples.isEmpty()) return true
-            if (!started) { requestFocus(); out.play(); started = true }
+            if (!started) {
+                requestFocus()
+                // Give the focus hand-off (and Android Auto's speaker path) a beat to settle before
+                // the first frames leave, so the head unit doesn't clip the opening words.
+                Thread.sleep(FOCUS_SETTLE_MS)
+                out.play(); started = true
+            }
             recordEnvelope(maxOf(endAt, SystemClock.elapsedRealtime()), samples)
             out.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
             lastSamplesPlayed += samples.size
