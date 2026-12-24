@@ -445,7 +445,7 @@ class JarvisService : Service() {
             if (promptIfQuiet) main.postDelayed({
                 // Not muted: if the user starts talking over it, nothing is lost (a stray "yes" is stripped).
                 if (state == State.LISTENING_COMMAND && !voice.speechSinceWake && voice.partialText.isEmpty()) {
-                    val prompt = wakePrompt()
+                    val prompt = wakePrompt() ?: return@postDelayed // no greeting due: listen in silence
                     island { it.speaking(prompt) { speaker.level() } }
                     speaker.speak(prompt) { island { if (it.isShowing) it.speakingDone() } }
                 }
@@ -460,12 +460,13 @@ class JarvisService : Service() {
             val listenOnline = {
                 if (!locked && settings.aiMode != AiMode.OFFLINE) google.listen(googleLanguage(), heard) else heard(null)
             }
-            if (followUp) listenOnline() else say(wakePrompt(), then = listenOnline)
+            val prompt = wakePrompt()
+            if (followUp || prompt == null) listenOnline() else say(prompt, then = listenOnline)
         }
     }
 
-    /** What Jarvis says when woken and the user has not started speaking: the day's first greeting, otherwise "Yes?". */
-    private fun wakePrompt(): String = greeting.takeGreeting() ?: "Yes?"
+    /** What Jarvis says when woken and the user has not started speaking: only the day's first greeting. */
+    private fun wakePrompt(): String? = greeting.takeGreeting()
 
     /** Offline English recognition, unless the user chose Hindi/Hinglish (then Google's recognizer is used). */
     private val useOfflineAsr get() = voice.canTranscribe && settings.speechLanguage == "en"
