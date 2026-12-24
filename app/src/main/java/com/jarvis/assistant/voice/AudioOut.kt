@@ -28,17 +28,29 @@ object AudioOut {
     @Volatile private var track: AudioTrack? = null
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
+    @Volatile private var speaking = false
+    private var lossRetries = 0
+
+    /**
+     * While speaking, Android Auto occasionally re-takes full media focus mid-sentence (head-unit
+     * state changes). Android 12+ enforces a lost focus by pausing the track, which cut replies off
+     * after the first words. An assistant preempting back is legitimate focus behavior, so on a
+     * full LOSS during playback re-request focus and resume; transient losses just duck, which is
+     * fine, so they are ignored.
+     */
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (change == AudioManager.AUDIOFOCUS_LOSS && speaking && lossRetries < 3) {
+            lossRetries++
+            if (requestFocus()) runCatching { track?.play() }
+        }
+    }
 
     /** Called from [com.jarvis.assistant.JarvisApp]. */
     fun init(context: Context) {
         audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     }
 
-    /**
-     * Request transient-may-duck media focus before speaking. Without it, Android Auto's mixer
-     * treats the track as focusless background audio and the car speakers stay silent even though
-     * the audio service reports every frame delivered.
-     */
+    /** Request transient-may-duck media focus before speaking. */
     fun requestFocus(): Boolean {
         val am = audioManager ?: return false
         val existing = focusRequest
@@ -49,13 +61,17 @@ object AudioOut {
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
-            .setOnAudioFocusChangeListener { }
+            .setOnAudioFocusChangeListener(focusListener)
             .build()
         focusRequest = fr
-        return am.requestAudioFocus(fr) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        val granted = am.requestAudioFocus(fr) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        speaking = true
+        lossRetries = 0
+        return granted
     }
 
     fun abandonFocus() {
+        speaking = false
         val fr = focusRequest ?: return
         audioManager?.abandonAudioFocusRequest(fr)
     }
