@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
+import com.jarvis.assistant.voice.AudioOut
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -66,5 +67,6 @@ class JarvisApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashReporter.install(this)
+        AudioOut.init(this)
     }
 }

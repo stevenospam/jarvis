@@ -1,7 +1,10 @@
 package com.jarvis.assistant.voice
 
+import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
 import android.os.SystemClock
@@ -22,6 +25,39 @@ object AudioOut {
 
     private val generation = AtomicInteger()
     @Volatile private var track: AudioTrack? = null
+    private var audioManager: AudioManager? = null
+    private var focusRequest: AudioFocusRequest? = null
+
+    /** Called from [com.jarvis.assistant.JarvisApp]. */
+    fun init(context: Context) {
+        audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
+
+    /**
+     * Request transient-may-duck media focus before speaking. Without it, Android Auto's mixer
+     * treats the track as focusless background audio and the car speakers stay silent even though
+     * the audio service reports every frame delivered.
+     */
+    fun requestFocus(): Boolean {
+        val am = audioManager ?: return false
+        val existing = focusRequest
+        val fr = existing ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setOnAudioFocusChangeListener { }
+            .build()
+        focusRequest = fr
+        return am.requestAudioFocus(fr) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    fun abandonFocus() {
+        val fr = focusRequest ?: return
+        audioManager?.abandonAudioFocusRequest(fr)
+    }
 
     /** Diagnostics: samples sent to the speaker for the most recent utterance. */
     @Volatile var lastSamplesPlayed = 0L
@@ -57,6 +93,7 @@ object AudioOut {
     fun release() {
         track?.release()
         track = null
+        abandonFocus()
     }
 
     /** One utterance. Not thread-safe: use it from a single worker thread. */
@@ -71,7 +108,7 @@ object AudioOut {
         fun write(samples: FloatArray): Boolean {
             if (!isCurrent(ticket)) return false
             if (samples.isEmpty()) return true
-            if (!started) { out.play(); started = true }
+            if (!started) { requestFocus(); out.play(); started = true }
             recordEnvelope(maxOf(endAt, SystemClock.elapsedRealtime()), samples)
             out.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
             lastSamplesPlayed += samples.size
