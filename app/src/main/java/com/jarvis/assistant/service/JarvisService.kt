@@ -68,8 +68,10 @@ import com.jarvis.assistant.voice.ReplyStreamer
 import com.jarvis.assistant.voice.Kokoro
 import com.jarvis.assistant.ui.MainActivity
 import com.jarvis.assistant.voice.CommandListener
+import com.jarvis.assistant.voice.ModelDownloader
 import com.jarvis.assistant.voice.Speaker
 import com.jarvis.assistant.voice.VoiceInput
+import com.jarvis.assistant.voice.WhisperModel
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -1093,6 +1095,7 @@ class JarvisService : Service() {
     private fun resumeListening() {
         if (destroyed || !settings.switchedOn || state != State.IDLE) return
         voice.echoCancellation = settings.interruptByTalking
+        ensureWhisperModel()
         voice.load { error ->
             if (destroyed || state != State.IDLE) return@load
             voice.wakeEnabled = settings.wakeWordEnabled
@@ -1103,6 +1106,23 @@ class JarvisService : Service() {
                 else -> { voice.start(); update("Say \"${settings.wakePromptPhrase}\"") }
             }
         }
+    }
+
+    /** Ensures only one whisper download runs per process. */
+    private val whisperDownloading = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Fetches Whisper (635 MB) silently in the background the first time; commands work meanwhile. */
+    private fun ensureWhisperModel() {
+        if (WhisperModel.isInstalled(this) || !whisperDownloading.compareAndSet(false, true)) return
+        Thread {
+            try {
+                ModelDownloader.downloadWhisper(this) { }
+                Log.i(TAG, "Whisper downloaded (${WhisperModel.dir(this).walkBottomUp().filter { it.isFile }.map { f -> f.length() }.sum() / 1_000_000} MB)")
+            } catch (e: Throwable) {
+                Log.e(TAG, "whisper background download failed; will retry next start", e)
+                whisperDownloading.set(false) // allow a retry on the next service start
+            }
+        }.start()
     }
 
     /** Runs [block] with the screen kept on (at most [PHONE_TASK_SCREEN_MS]). */

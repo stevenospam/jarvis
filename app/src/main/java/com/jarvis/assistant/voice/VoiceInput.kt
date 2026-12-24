@@ -18,6 +18,10 @@ import com.k2fsa.sherpa.onnx.EndpointRule
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.KeywordSpotter
 import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
+import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineRecognizer
+import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
@@ -48,6 +52,17 @@ object SpeechModel {
     fun isInstalled(context: Context) = KEEP_FILES.all { File(dir(context), it).exists() }
 }
 
+/** Whisper small.en (int8): re-transcribes a finished command for the final text — far better
+ *  general-word accuracy than the streaming model, at the cost of a ~635 MB download and a
+ *  ~1–2 s decode after you stop speaking. Downloaded silently in the background; commands
+ *  still work with the streaming model until it arrives. */
+object WhisperModel {
+    const val URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-small.en.tar.bz2"
+    val KEEP_FILES = setOf("small.en-encoder.int8.onnx", "small.en-decoder.int8.onnx", "small.en-tokens.txt")
+    fun dir(context: Context) = File(context.filesDir, "whisper")
+    fun isInstalled(context: Context) = KEEP_FILES.all { File(dir(context), it).exists() }
+}
+
 /**
  * Owns the microphone. Listens for the wake word, then transcribes the command from the same
  * audio stream, so nothing is lost between "Hey Jarvis" and what follows. Everything runs on
@@ -58,6 +73,8 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var spotter: KeywordSpotter? = null
     @Volatile private var recognizer: OnlineRecognizer? = null
+    /** Offline Whisper, once downloaded: re-transcribes finished commands for the final text. */
+    @Volatile private var finalizer: OfflineRecognizer? = null
     @Volatile private var running = false
     /** Set by [release]; a model load still in progress must not bring the microphone back. */
     @Volatile private var released = false
@@ -217,6 +234,28 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
                     errors += "Offline speech recognition couldn't start; using Google's instead."
                 }
             }
+            if (finalizer == null && WhisperModel.isInstalled(context)) {
+                try {
+                    val dir = WhisperModel.dir(context)
+                    finalizer = OfflineRecognizer(
+                        config = OfflineRecognizerConfig(
+                            featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
+                            modelConfig = OfflineModelConfig(
+                                whisper = OfflineWhisperModelConfig(
+                                    encoder = File(dir, "small.en-encoder.int8.onnx").absolutePath,
+                                    decoder = File(dir, "small.en-decoder.int8.onnx").absolutePath,
+                                    language = "en",
+                                    task = "transcribe",
+                                ),
+                                numThreads = 4,
+                            ),
+                        ),
+                    )
+                    Log.i(TAG, "Whisper loaded: finished commands are re-transcribed offline")
+                } catch (e: Throwable) {
+                    Log.e(TAG, "whisper model failed to load", e)
+                }
+            }
             if (released) {
                 // Turned off while loading: free what was just loaded and stay quiet.
                 spotter?.release(); spotter = null
@@ -249,6 +288,7 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
         cancelCommand()
         spotter?.release(); spotter = null
         recognizer?.release(); recognizer = null
+        finalizer?.release(); finalizer = null
     }
 
     /**
@@ -276,6 +316,8 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
 
     private class CommandSession(val stream: OnlineStream, val silenceTimeoutMs: Long, val onResult: (String?) -> Unit, val echo: Set<String>?, val wakePhrase: String) {
         val pending = ArrayList<FloatArray>()
+        val audio = ArrayList<FloatArray>() // everything said, for the offline re-transcription
+        var audioSamples = 0L
         var text = ""
         var samples = 0L
         var lastChangeAt = 0L
@@ -553,6 +595,10 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
         val asr = recognizer ?: return
         session.stream.acceptWaveform(samples, SAMPLE_RATE)
         while (asr.isReady(session.stream)) asr.decode(session.stream)
+        if (session.audioSamples < 60L * SAMPLE_RATE) { // cap at a minute of buffered speech
+            session.audio += samples
+            session.audioSamples += samples.size
+        }
         session.samples += samples.size
         val text = clean(stripEcho(asr.getResult(session.stream).text, session.echo), session.wakePhrase)
         if (text != session.text) {
@@ -571,9 +617,30 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
             else -> false
         }
         if (!done) return
+        var result = text.ifEmpty { null }
+        // Whisper has far better word accuracy than the streaming model: whatever the endpoint heard
+        // is re-transcribed whole, and its answer wins when it produced words.
+        finalizer?.let { off ->
+            try {
+                val total = session.audio.sumOf { it.size }
+                if (total >= SAMPLE_RATE / 2) { // under half a second is not speech
+                    val buf = FloatArray(total)
+                    var at = 0
+                    for (chunk in session.audio) { chunk.copyInto(buf, at); at += chunk.size }
+                    val s = off.createStream()
+                    s.acceptWaveform(buf, SAMPLE_RATE)
+                    off.decode(s)
+                    val heard = clean(stripEcho(off.getResult(s).text, session.echo), session.wakePhrase)
+                    s.release()
+                    if (heard.isNotBlank()) result = heard
+                    Log.i(TAG, "whisper: \"$heard\" (streaming had \"${session.text}\")")
+                }
+            } catch (e: Throwable) {
+                Log.e(TAG, "whisper re-transcription failed; keeping streaming text", e)
+            }
+        }
         synchronized(lock) { if (command === session) command = null }
         session.stream.release()
-        val result = text.ifEmpty { null }
         main.post { session.onResult(result) }
     }
 
