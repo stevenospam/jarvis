@@ -97,6 +97,7 @@ class HomeFragment : Fragment() {
             Phase.WORKING -> getString(R.string.phase_working)
         }
         ui.statusText.text = if (running) JarvisService.status else getString(R.string.home_off_status)
+        context?.let { c -> ui.versionText.text = "v" + c.packageManager.getPackageInfo(c.packageName, 0).versionName }
         val last = JarvisService.lastResult
         ui.lastResult.visibility = if (last != null && phase != Phase.WORKING) View.VISIBLE else View.GONE
         ui.lastResult.text = getString(R.string.last_task, last)
