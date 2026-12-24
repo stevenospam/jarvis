@@ -353,9 +353,11 @@ class JarvisService : Service() {
             main.postDelayed({ voice.muted = false; then() }, if (bargeIn) 0L else 150L)
         }
         island { it.speaking(text) { speaker.level() } }
-        // EXPERIMENT v0.1.7: Android Auto's focus enforcement swallows the head of the utterance;
-        // a sacrificial "one, two" absorbs the loss so the actual reply starts intact.
-        speaker.speak("one two $text") { if (id == speechId) finishSpeech() }
+        // Android Auto's focus enforcement mutes roughly the first two seconds of every utterance.
+        // While projecting, speak a sacrificial warm-up so the actual reply starts intact; at home
+        // there is no fight, so replies play clean with no warm-up.
+        val warmUp = if (speaker.androidAutoProjecting()) "one two three four " else ""
+        speaker.speak(warmUp + text) { if (id == speechId) finishSpeech() }
     }
 
     private fun finishSpeech() {

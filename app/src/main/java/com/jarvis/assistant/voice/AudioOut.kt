@@ -2,6 +2,7 @@ package com.jarvis.assistant.voice
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -111,6 +112,14 @@ object AudioOut {
         track?.release()
         track = null
         abandonFocus()
+    }
+
+    /** True while Android Auto is projecting (its remote-submix output device exists). */
+    fun androidAutoProjecting(): Boolean {
+        val am = audioManager ?: return false
+        val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        for (d in devices) if (d.type == AudioDeviceInfo.TYPE_REMOTE_SUBMIX) return true
+        return false
     }
 
     /** One utterance. Not thread-safe: use it from a single worker thread. */
