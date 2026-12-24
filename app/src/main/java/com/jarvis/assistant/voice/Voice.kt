@@ -115,6 +115,9 @@ class Speaker(context: Context, private val offlineOnly: Boolean = false) {
     /** Loudness of the speech playing now (0..1), or null if this voice can't tell. */
     fun level(): Float? = if (measurable) AudioOut.level() else null
 
+    /** True while Android Auto is projecting (sacrificial warm-up needed). */
+    fun androidAutoProjecting(): Boolean = AudioOut.androidAutoProjecting()
+
     fun shutdown() {
         stop()
         if (usedSystem) system.shutdown()
