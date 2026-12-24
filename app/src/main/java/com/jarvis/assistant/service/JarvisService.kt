@@ -353,7 +353,9 @@ class JarvisService : Service() {
             main.postDelayed({ voice.muted = false; then() }, if (bargeIn) 0L else 150L)
         }
         island { it.speaking(text) { speaker.level() } }
-        speaker.speak(text) { if (id == speechId) finishSpeech() }
+        // EXPERIMENT v0.1.7: Android Auto's focus enforcement swallows the head of the utterance;
+        // a sacrificial "one, two" absorbs the loss so the actual reply starts intact.
+        speaker.speak("one two $text") { if (id == speechId) finishSpeech() }
     }
 
     private fun finishSpeech() {
