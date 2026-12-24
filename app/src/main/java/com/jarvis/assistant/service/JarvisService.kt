@@ -354,9 +354,9 @@ class JarvisService : Service() {
         }
         island { it.speaking(text) { speaker.level() } }
         // Android Auto's focus enforcement mutes roughly the first two seconds of every utterance.
-        // While projecting, speak a sacrificial warm-up so the actual reply starts intact; at home
-        // there is no fight, so replies play clean with no warm-up.
-        val warmUp = if (speaker.androidAutoProjecting()) "one two three four " else ""
+        // While projecting, speak a natural filler sentence that absorbs it; at home there is no
+        // fight, so replies play clean with no filler.
+        val warmUp = if (speaker.androidAutoProjecting()) "Okay, so, let me see now. " else ""
         speaker.speak(warmUp + text) { if (id == speechId) finishSpeech() }
     }
 
