@@ -1299,6 +1299,9 @@ class JarvisService : Service() {
          */
         fun serverAgentPrompt(speechLanguage: String) = "Your reply is read aloud to the user, who spoke to you on a phone. " +
             "Write plain conversational text: short sentences, no markdown, no lists or tables, no emojis. " +
+            "When the user gives a command (open or close something, set something, run something), do it and " +
+            "acknowledge in at most one short sentence, such as \"Done.\" — no extra detail, status, or follow-up " +
+            "questions. Save longer explanations for when the user actually asks a question or requests information. " +
             ReplyLanguage.instruction(speechLanguage)
 
         /** Header a Hermes Agent API server uses to keep all turns of one conversation in one session. */
